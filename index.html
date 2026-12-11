@@ -106,16 +106,24 @@ function nz(t){return String(t||'').toLowerCase().normalize('NFD').replace(/[\u0
 async function boot(silent){
   admin=false;
   if(S){try{SEEN=JSON.parse(localStorage.getItem('sfj_seen_'+S.id)||'{}')}catch(e){SEEN={}}
-    var a=await sb.rpc('is_admin');admin=a.data===true;await load(silent);
+    var a=await sb.rpc('is_admin');admin=a.data===true;await load(silent);syncPush();
     if(!subbed){subbed=true;sb.channel('live').on('postgres_changes',{event:'*',schema:'public'},function(){load(true)}).subscribe();setInterval(function(){if(S)load(true)},30000)}}
   booted=true;if(!silent||!busy())render()
 }
 function b64u(t){var p='='.repeat((4-t.length%4)%4),r=atob((t+p).replace(/-/g,'+').replace(/_/g,'/')),o=new Uint8Array(r.length);for(var i=0;i<r.length;i++)o[i]=r.charCodeAt(i);return o}
+async function syncPush(){
+  if(!('serviceWorker' in navigator)||!('PushManager' in window)||!window.Notification||Notification.permission!=='granted')return false;
+  try{var reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();
+    if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(VAPID_PUBLIC)});
+    var j=sub.toJSON(),r=await sb.from('push_subscriptions').upsert({user_id:S.id,endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth},{onConflict:'endpoint'});
+    return !r.error}catch(e){return false}}
 function pushBox(){
   var ios=/iphone|ipad|ipod/i.test(navigator.userAgent),stand=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone;
-  var box=h('div',{class:'note'}),msg=h('div',{class:'sm'}),btn;
+  var box=h('div',{class:'note'}),msg=h('div',{class:'sm'}),btn,tb;
   if(!('serviceWorker' in navigator)||!('PushManager' in window)){
     box.append(ios&&!stand?'Pour recevoir des notifications sur iPhone : touchez Partager, puis « Sur l’écran d’accueil », et ouvrez l’app depuis son icône.':'Les notifications ne sont pas disponibles sur ce navigateur.');return box}
+  tb=h('button',{class:'btn s q',style:'margin-top:8px',onclick:async function(){try{var reg=await navigator.serviceWorker.ready;await reg.showNotification('SEN FLEX JOB',{body:'Test : l’affichage fonctionne sur cet appareil.',icon:'/icon-192.png',tag:'t'+Date.now()});msg.textContent=''}catch(e){msg.textContent='Échec : '+e.message}}},'Tester l’affichage');
+  function done(){box.textContent='Notifications activées ✔';box.append(h('div',{},tb),msg)}
   btn=h('button',{class:'btn s',style:'margin-top:8px',onclick:async function(){
     try{
       var perm=await Notification.requestPermission();
@@ -124,11 +132,11 @@ function pushBox(){
       if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(VAPID_PUBLIC)});
       var j=sub.toJSON(),r=await sb.from('push_subscriptions').upsert({user_id:S.id,endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth},{onConflict:'endpoint'});
       if(r.error){msg.textContent=r.error.message;return}
-      box.textContent='Notifications activées ✔';
+      done();
     }catch(e){msg.textContent='Impossible d’activer : '+e.message}
   }},'Activer les notifications');
   box.append(h('b',{},'Notifications'),h('div',{class:'sm'},'Soyez averti des nouveaux messages et demandes, même quand l’app est fermée.'+(ios&&!stand?' Sur iPhone, ajoutez d’abord l’app à l’écran d’accueil (Partager → Sur l’écran d’accueil).':'')),btn,msg);
-  navigator.serviceWorker.ready.then(function(reg){return reg.pushManager.getSubscription()}).then(function(sub){if(sub&&Notification.permission==='granted'){box.textContent='Notifications activées ✔'}}).catch(function(){});
+  navigator.serviceWorker.ready.then(function(reg){return reg.pushManager.getSubscription()}).then(function(sub){if(sub&&Notification.permission==='granted'){done()}}).catch(function(){});
   return box;
 }
 function init(){
