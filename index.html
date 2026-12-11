@@ -61,20 +61,21 @@ function fd(v){return new Date(v).toLocaleDateString('fr-FR')}
 function fcfa(n){return Number(n).toLocaleString('fr-FR')+' FCFA'}
 async function upd(t,id,v){var r=await sb.from(t).update(v).eq('id',id);if(r.error)alert(r.error.message);await load()}
 
-async function load(){
+function busy(){var a=document.activeElement;return view==='join'||!!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&$('#app').contains(a))}
+async function load(silent){
   var r=await Promise.all([sb.from('providers').select('*'),sb.from('bookings').select('*'),sb.from('reviews').select('*'),sb.from('profiles').select('*')]);
-  P=r[0].data||[];B=r[1].data||[];R=r[2].data||[];N={};(r[3].data||[]).forEach(function(p){N[p.id]=p.name});render()
+  P=r[0].data||[];B=r[1].data||[];R=r[2].data||[];N={};(r[3].data||[]).forEach(function(p){N[p.id]=p.name});if(silent&&busy())return;render()
 }
-async function boot(){
+async function boot(silent){
   admin=false;
-  if(S){var a=await sb.rpc('is_admin');admin=a.data===true;await load();
-    if(!subbed){subbed=true;sb.channel('live').on('postgres_changes',{event:'*',schema:'public'},load).subscribe();setInterval(function(){if(S)load()},15000)}}
-  booted=true;render()
+  if(S){var a=await sb.rpc('is_admin');admin=a.data===true;await load(silent);
+    if(!subbed){subbed=true;sb.channel('live').on('postgres_changes',{event:'*',schema:'public'},function(){load(true)}).subscribe();setInterval(function(){if(S)load(true)},15000)}}
+  booted=true;if(!silent||!busy())render()
 }
 function init(){
   if(!window.supabase||SUPABASE_URL.indexOf('COLLEZ')>-1){render();return}
   sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);render();
-  sb.auth.onAuthStateChange(function(ev,s){S=s?s.user:null;if(!S){view='home'};setTimeout(boot,0)});
+  sb.auth.onAuthStateChange(function(ev,s){var was=S&&S.id;S=s?s.user:null;if(!S){view='home'};var same=!!(was&&S&&was===S.id);setTimeout(function(){boot(same)},0)});
 }
 
 function render(){
