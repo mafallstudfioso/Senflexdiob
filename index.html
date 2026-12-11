@@ -5,6 +5,10 @@
 <title>SEN FLEX JOB</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b7a4b">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <style>
 :root{--g:#0b7a4b;--g2:#e3f3ea;--o:#f28c28;--bg:#f6f4ef;--card:#fff;--t:#16201b;--m:#66726b;--b:#e4e2db;--r:#c0392b;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--g:#2bb673;--g2:#173a2b;--bg:#0f1512;--card:#19211d;--t:#eef3f0;--m:#94a39a;--b:#2a3530;color-scheme:dark}}
@@ -48,6 +52,7 @@ input,select,textarea{width:100%;padding:12px;border-radius:12px;border:1px soli
 // ====== À REMPLIR (Supabase > Project Settings > API) ======
 var SUPABASE_URL='https://gejhgtfdmqlfiouynhtk.supabase.co';
 var SUPABASE_KEY='sb_publishable_UhN8x3yn7sbZW7iGsU3EGw_j0cwe13m';
+var VAPID_PUBLIC='BE9Co7Td8G82CLwU1xAC7K59LgY9wOtBlrXS3f5pAuO9_TmUn3-YOiuQ1swUx7QBfXQ4B5ikTrWGci3SWcDO27c';
 // ============================================================
 var CATS=['Maison','Transport','Beauté','Cours','Réparation','Événementiel','Autre'];
 var sb=null,S=null,admin=false,P=[],B=[],R=[],N={},view='home',cur=null,cat='',q='',mode='in',booted=false,subbed=false,lastSig='',SEEN={},notified={},seeded=false;
@@ -105,7 +110,29 @@ async function boot(silent){
     if(!subbed){subbed=true;sb.channel('live').on('postgres_changes',{event:'*',schema:'public'},function(){load(true)}).subscribe();setInterval(function(){if(S)load(true)},30000)}}
   booted=true;if(!silent||!busy())render()
 }
+function b64u(t){var p='='.repeat((4-t.length%4)%4),r=atob((t+p).replace(/-/g,'+').replace(/_/g,'/')),o=new Uint8Array(r.length);for(var i=0;i<r.length;i++)o[i]=r.charCodeAt(i);return o}
+function pushBox(){
+  var ios=/iphone|ipad|ipod/i.test(navigator.userAgent),stand=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone;
+  var box=h('div',{class:'note'}),msg=h('div',{class:'sm'}),btn;
+  if(!('serviceWorker' in navigator)||!('PushManager' in window)){
+    box.append(ios&&!stand?'Pour recevoir des notifications sur iPhone : touchez Partager, puis « Sur l’écran d’accueil », et ouvrez l’app depuis son icône.':'Les notifications ne sont pas disponibles sur ce navigateur.');return box}
+  btn=h('button',{class:'btn s',style:'margin-top:8px',onclick:async function(){
+    try{
+      var perm=await Notification.requestPermission();
+      if(perm!=='granted'){msg.textContent='Autorisation refusée. Réactivez-la dans les réglages du navigateur.';return}
+      var reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();
+      if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(VAPID_PUBLIC)});
+      var j=sub.toJSON(),r=await sb.from('push_subscriptions').upsert({user_id:S.id,endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth},{onConflict:'endpoint'});
+      if(r.error){msg.textContent=r.error.message;return}
+      box.textContent='Notifications activées ✔';
+    }catch(e){msg.textContent='Impossible d’activer : '+e.message}
+  }},'Activer les notifications');
+  box.append(h('b',{},'Notifications'),h('div',{class:'sm'},'Soyez averti des nouveaux messages et demandes, même quand l’app est fermée.'+(ios&&!stand?' Sur iPhone, ajoutez d’abord l’app à l’écran d’accueil (Partager → Sur l’écran d’accueil).':'')),btn,msg);
+  navigator.serviceWorker.ready.then(function(reg){return reg.pushManager.getSubscription()}).then(function(sub){if(sub&&Notification.permission==='granted'){box.textContent='Notifications activées ✔'}}).catch(function(){});
+  return box;
+}
 function init(){
+  if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(function(){});
   if(!window.supabase||SUPABASE_URL.indexOf('COLLEZ')>-1){render();return}
   sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);render();
   sb.auth.onAuthStateChange(function(ev,s){var was=S&&S.id;S=s?s.user:null;if(!S){view='home';notified={};seeded=false;document.title='SEN FLEX JOB'};var same=!!(was&&S&&was===S.id);setTimeout(function(){boot(same)},0)});
@@ -193,7 +220,7 @@ function vMe(){
     box.append(h('div',{class:'card col'},h('b',{},m.name),h('div',{class:'sm'},m.title+' · '+m.area),h('div',{class:'row'},st)),
       h('p',{class:'sm'},'Abonnement prestataire : 1 mois d’essai gratuit à l’approbation, puis renouvellement mensuel.'),h('button',{class:'btn q',onclick:function(){go('join')}},'Modifier mon profil'));
   }
-  box.append(h('button',{class:'btn q',style:'margin-top:16px',onclick:function(){sb.auth.signOut()}},'Me déconnecter'));
+  box.append(pushBox(),h('button',{class:'btn q',style:'margin-top:16px',onclick:function(){sb.auth.signOut()}},'Me déconnecter'));
   return box;
 }
 
